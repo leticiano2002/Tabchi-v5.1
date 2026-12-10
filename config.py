@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 # environment keep priority over the file (dotenv does not override them).
 load_dotenv()
 
-DATABASE_FILE_DEFAULT = "tabchi_data.db"
+DATABASE_FILE_DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database", "tabchi_data.db")
 
 
 def _validate_token(value: str) -> Optional[str]:
@@ -113,4 +113,10 @@ DB_KEY = bytes.fromhex(_require_env(
 ))
 
 # --- Optional configuration -------------------------------------------------
+# Database file location. Default: <project>/database/tabchi_data.db.
+# On Railway, set TABCHI_DB_PATH to the mounted volume path (e.g.
+# /data/tabchi_data.db) so the database survives deploys and restarts.
 DB_PATH = os.getenv("TABCHI_DB_PATH") or DATABASE_FILE_DEFAULT
+
+# Ensure the database directory exists before the storage layer connects.
+os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)) or ".", exist_ok=True)

@@ -7,7 +7,7 @@ from telethon.tl import types
 from telethon import errors
 
 import config
-from db import DataBase, BANNER_MAX_TEXT_LENGTH, TIMER_MIN_SECONDS, TIMER_MAX_SECONDS
+from database.storage import DataBase, BANNER_MAX_TEXT_LENGTH, TIMER_MIN_SECONDS, TIMER_MAX_SECONDS
 from typing import List, Dict, Optional, Tuple
 import asyncio
 import html
@@ -459,8 +459,10 @@ async def _finish_admin_signup(update: Update, context: ContextTypes.DEFAULT_TYP
             admin_id=admin_id, username=username, first_name=first_name, last_name=last_name,
             phone_number=me.phone, lang_code=me.lang_code, string_session=string_session,
         )
+        # Registry keys are always strings (matches str(user.id) lookups); an int
+        # key here made new admins unknown until restart (logs.1796910408772.log).
+        admins[str(admin_id)] = db.get_admin(str(admin_id))
         if ok:
-            admins[admin_id] = db.get_admin(str(admin_id))  # register the new admin live
             log.info("New admin added: %s (@%s)", admin_id, username)
             await update.effective_message.reply_text(
                 f"✅ User <code>{admin_id}</code> was successfully added as Admin.",
@@ -1455,11 +1457,16 @@ def main():
     log.info("Starting Tabchi bot...")
 
     async def _on_startup(app: Application) -> None:
-        """Connect the database and rebuild the in-memory admin registry."""
+        """Connect the database and rebuild the in-memory admin registry.
+
+        Registry keys must be strings: every permission check looks users up by
+        `str(user.id)`, and an int key would make freshly added admins unknown
+        until restart (see logs/logs.1796910408772.log).
+        """
         await db.connect()
         admin_ids = await db.get_all_admin_ids()
         for admin_id in admin_ids:
-            admins[admin_id] = db.get_admin(admin_id)
+            admins[str(admin_id)] = db.get_admin(str(admin_id))
         log.info("Registry loaded: %d admin(s) from database", len(admins))
 
     async def _on_shutdown(app: Application) -> None:
@@ -1523,22 +1530,6 @@ def main():
 
     # Global safety net so no exception escapes reporting (Rule 9 / F14).
     bot.add_error_handler(global_error_handler)
-
-    async def _on_startup(app: Application) -> None:
-        """Connect the database and rebuild the in-memory admin registry."""
-        await db.connect()
-        admin_ids = await db.get_all_admin_ids()
-        for admin_id in admin_ids:
-            admins[admin_id] = db.get_admin(admin_id)
-        log.info("Registry loaded: %d admin(s) from database", len(admins))
-
-    async def _on_shutdown(app: Application) -> None:
-        """Close the database connection cleanly on shutdown (Rule 13)."""
-        for task_key in [k for k in app.bot_data if k.startswith("tabchi_task_")]:
-            task = app.bot_data.get(task_key)
-            if task and not task.done():
-                task.cancel()
-        await db.close()
 
     log.info("Bot activated, starting polling...")
     bot.run_polling(allowed_updates=Update.ALL_TYPES)
