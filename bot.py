@@ -1453,7 +1453,32 @@ async def groups_management_handler(update: Update, context: ContextTypes.DEFAUL
 def main():
     """Wire the application together and run it (entry point stays thin, Rule 8)."""
     log.info("Starting Tabchi bot...")
-    bot = Application.builder().token(token=config.BOT_TOKEN).build()
+
+    async def _on_startup(app: Application) -> None:
+        """Connect the database and rebuild the in-memory admin registry."""
+        await db.connect()
+        admin_ids = await db.get_all_admin_ids()
+        for admin_id in admin_ids:
+            admins[admin_id] = db.get_admin(admin_id)
+        log.info("Registry loaded: %d admin(s) from database", len(admins))
+
+    async def _on_shutdown(app: Application) -> None:
+        """Close the database connection cleanly on shutdown (Rule 13)."""
+        for task_key in [k for k in app.bot_data if k.startswith("tabchi_task_")]:
+            task = app.bot_data.get(task_key)
+            if task and not task.done():
+                task.cancel()
+        await db.close()
+
+    # post_init/post_shutdown are builder hooks in current PTB versions; passing
+    # them to run_polling() raises TypeError (see logs/logs.1796909280821.log).
+    bot = (
+        Application.builder()
+        .token(token=config.BOT_TOKEN)
+        .post_init(_on_startup)
+        .post_shutdown(_on_shutdown)
+        .build()
+    )
 
     bot.add_handler(CommandHandler("start", start_handler))
 
@@ -1516,11 +1541,7 @@ def main():
         await db.close()
 
     log.info("Bot activated, starting polling...")
-    bot.run_polling(
-        allowed_updates=Update.ALL_TYPES,
-        post_init=_on_startup,
-        post_shutdown=_on_shutdown,
-    )
+    bot.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":
