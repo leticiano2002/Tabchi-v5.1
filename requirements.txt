@@ -1,0 +1,5 @@
+python-telegram-bot[job-queue]~=22.8
+telethon~=1.44.0
+aiosqlite~=0.22
+cryptography~=50.0
+python-dotenv~=1.2
